@@ -1,0 +1,67 @@
+{
+  "name": "dsh-freemodels-router",
+  "version": "4.0.0",
+  "description": "DSH plugin: registers the virtual 'freemodels' provider whose single 'auto' model routes through a free-first, quota-aware candidate chain. Manual picks of concrete models bypass it entirely.",
+  "type": "module",
+  "main": "./src/index.js",
+  "exports": {
+    ".": "./src/index.js",
+    "./config": "./src/config.js",
+    "./config-schema": "./src/config-schema.js",
+    "./adapter": "./src/adapter.js",
+    "./model-pool": "./src/model-pool.js",
+    "./routing-activity": "./src/routing-activity.js",
+    "./router-view": "./src/router-view.js",
+    "./router-rpc": "./src/router-rpc.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "src",
+    "client.js",
+    "cordis.patch.yml",
+    "README.md",
+    "locale/*.json",
+    "icon.svg"
+  ],
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "deepseek-harness",
+    "llm-router",
+    "freemodels",
+    "failover",
+    "model-routing"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/gbm777/dsh-freemodels-router.git"
+  },
+  "homepage": "https://github.com/gbm777/dsh-freemodels-router#readme",
+  "scripts": {
+    "test": "node --test test/"
+  },
+  "dependencies": {
+    "@deepseek-ai/schemastery": "^3.19.0"
+  },
+  "engines": {
+    "node": ">=20",
+    "dsh": "^0.3.0-rc.4"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-connection",
+        "@deepseek-ai/dsh-client-ui-slots",
+        "@deepseek-ai/dsh-client-locale"
+      ]
+    }
+  }
+}

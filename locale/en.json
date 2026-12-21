@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Freemodels auto router",
+    "description": "Adds the freemodels/auto virtual model: requests routed free-first across your providers with quota-aware failover. Picking any concrete model bypasses it."
+  }
+}

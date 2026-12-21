@@ -1,0 +1,39 @@
+# DSH bundle patch for dsh-freemodels-router (v4).
+# Merged by the loader from dsh.bundle.patch; keep the row id stable so later
+# composition layers can override the complete config by targeting this id.
+- insert:
+    - id: dsh-freemodels-router
+      name: 'dsh-freemodels-router'
+      config:
+        # ---- virtual provider (freemodels/auto in the picker) ----
+        autoModelName: Freemodels Auto
+        providerName: Freemodels
+        autoContextWindow: 262144
+
+        # ---- internal routing (freemodels-only; never touches other picks) ----
+        sortField: parameterCount       # parameterCount = 高参数优先；可选 contextWindow | maxOutputTokens | multiplier
+        freeFirst: true
+        maxChainLength: 10
+        excludeProviders: []            # providers the AUTO chain skips (manual picks unaffected)
+        cooldownMinutes: 30
+        sessionStickiness: true
+        enrichMetrics: true
+
+        # ---- free quota detection (passive unless providers configured) ----
+        quotaDetection:
+          enabled: true
+          refreshMinutes: 30
+          timeoutMs: 10000
+          providers: {}
+
+        # ---- availability probing (off: failover attempts are the probe) ----
+        availabilityProbe:
+          mode: off
+          intervalMinutes: 15
+          timeoutMs: 10000
+          concurrency: 3
+          maxPerCycle: 5
+
+        # ---- pool refresh ----
+        poolRefreshDebounceMs: 300
+        modelListTimeoutMs: 10000

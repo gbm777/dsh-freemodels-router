@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Freemodels 自动路由",
+    "description": "注册 freemodels/auto 虚拟模型：请求按免费优先在已有供应商间自动接力，额度耗尽自动切换。手动选择具体模型完全不经过本插件。"
+  }
+}
