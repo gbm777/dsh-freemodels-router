@@ -10,17 +10,23 @@ A DSH (DeepSeek Harness) plugin that registers a virtual provider named `freemod
 
 ## 安装
 
-### 从 GitHub 安装（推荐）
+### 从 npm 安装（推荐）
 
 ```bash
 # Web profile
-dsh plugin --profile web add github:gbm777/dsh-freemodels-router
+dsh plugin --profile web add dsh-freemodels-router
 
 # Desktop profile
-dsh plugin --profile desktop add github:gbm777/dsh-freemodels-router
+dsh plugin --profile desktop add dsh-freemodels-router
 ```
 
 安装后重启 DeepSeek Harness（或等待 profile 重载）。插件会随 bundle 的 `cordis.patch.yml` 自动插入并启用；模型选择器里出现 `Freemodels / Freemodels Auto`（即 `freemodels/auto`）。
+
+### 从 GitHub 安装
+
+```bash
+dsh plugin --profile web add github:gbm777/dsh-freemodels-router
+```
 
 也可以直接安装一个 GitHub Release 附带的预构建 tarball：
 
@@ -154,7 +160,8 @@ Annotations live in the volatile `modelAnnotations` setting and persist immediat
 ### Install
 
 ```bash
-dsh plugin --profile web add github:gbm777/dsh-freemodels-router
+dsh plugin --profile web add dsh-freemodels-router
+# or from source: dsh plugin --profile web add github:gbm777/dsh-freemodels-router
 ```
 
 Restart DeepSeek Harness afterwards. Requires DSH `^0.3.0-rc.4` and Node.js `>=20` (see `engines` in `package.json`).
