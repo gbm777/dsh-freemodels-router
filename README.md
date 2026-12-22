@@ -25,7 +25,7 @@ dsh plugin --profile desktop add github:gbm777/dsh-freemodels-router
 也可以直接安装一个 GitHub Release 附带的预构建 tarball：
 
 ```bash
-dsh plugin --profile web add https://github.com/gbm777/dsh-freemodels-router/releases/download/v4.0.0/dsh-freemodels-router-4.0.0.tgz
+dsh plugin --profile web add https://github.com/gbm777/dsh-freemodels-router/releases/download/v4.0.1/dsh-freemodels-router-4.0.1.tgz
 ```
 
 ### 从源码本地开发
