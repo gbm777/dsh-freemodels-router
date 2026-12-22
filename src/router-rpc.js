@@ -6,14 +6,17 @@
  *   response { type: 'server-response', rpcId, result: { ok: true, value } | { ok: false, error } }
  *
  * The route is registered on the host's existing loopback webServer, behind
- * connection.requestRejection (the same Host/Origin + browser-auth fence the
- * app's own RPC endpoints use). It exposes one pure read: routing state.
+ * the Host/Origin + browser-auth fence the app's own RPC endpoints use.
+ * Endpoints:
+ *   - `get`        read-only routing state
+ *   - `annotate`   set/clear manual free override and priority pin for a model
+ *   - `reactivate` clear cooldown/quota/probe penalties for a model
  *
  * @module dsh-freemodels-router/router-rpc
  */
 
 export const ROUTER_RPC_CHANNEL = '/freemodels-router-state'
-export const ROUTER_RPC_ENDPOINTS = Object.freeze(['get'])
+export const ROUTER_RPC_ENDPOINTS = Object.freeze(['get', 'annotate', 'reactivate'])
 
 const MAX_BODY_BYTES = 65_536
 
@@ -56,18 +59,31 @@ async function readEnvelope(req) {
  * Build the endpoint dispatcher and its HTTP route.
  *
  * @param objects.getView synchronous (or async) producer of the routing view
+ * @param objects.actions optional { annotate, reactivate } handlers
  * @param objects.getFence optional () => connection service for requestRejection
  * @param objects.log optional logger
- * @returns {{handle: (endpoint:string)=>Promise<object>, route: object}}
+ * @returns {{handle: (endpoint:string, payload?:object)=>Promise<object>, route: object}}
  */
-export function createRouterRpc({ getView, getFence = () => undefined, log = {} }) {
-  const handle = async (endpoint) => {
+export function createRouterRpc({ getView, actions = {}, getFence = () => undefined, log = {} }) {
+  const runAction = async (name, payload) => {
+    const handler = actions?.[name]
+    if (typeof handler !== 'function') {
+      return errorResult('unknown-endpoint', `no such endpoint: ${name}`)
+    }
+    const value = await handler(payload)
+    if (value && typeof value === 'object' && typeof value.ok === 'boolean') return value
+    return { ok: true, value }
+  }
+  const handle = async (endpoint, payload) => {
     try {
       if (!ROUTER_RPC_ENDPOINTS.includes(endpoint)) {
         return errorResult('unknown-endpoint', `no such endpoint: ${endpoint}`)
       }
-      const value = await getView()
-      return { ok: true, value }
+      if (endpoint === 'get') {
+        const value = await getView()
+        return { ok: true, value }
+      }
+      return await runAction(endpoint, payload)
     } catch (error) {
       log.warn?.(`freemodels: routing-state rpc failed: ${error?.message || error}`)
       return errorResult('internal', String(error?.message ?? error).slice(0, 300))

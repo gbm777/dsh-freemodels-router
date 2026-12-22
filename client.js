@@ -7,8 +7,9 @@
  *   - the ordered candidate chain the adapter will actually try this round
  *   - the full model-pool ranking on demand
  *
- * The panel polls a tiny host RPC and never triggers completions or changes
- * configuration. All data comes from the host's own routing functions.
+ * The panel polls a tiny host RPC. Besides reading routing state it can
+ * manually annotate a model (free override / priority pin) and reactivate a
+ * failed or quota-exhausted model; all state changes go through host RPCs.
  */
 window.__ModuleLoader__.load({
   id: 'dsh-freemodels-router',
@@ -56,6 +57,25 @@ window.__ModuleLoader__.load({
       '收起完整排序': '收起完整排序',
       '模型池基础排序（{n} 个模型）': '模型池基础排序（{n} 个模型）',
       '灰色行表示当前未进入候选链；候补表示超出本轮尝试上限。': '灰色行表示当前未进入候选链；候补表示超出本轮尝试上限。',
+      '标注': '编辑标注',
+      '收起': '收起',
+      '手动免费': '手动免费',
+      '手动计费': '手动计费',
+      '优先级 {n}': '优先级 {n}',
+      '额度用完': '额度用完',
+      '冷却中': '冷却中',
+      '失效': '失效',
+      '重新激活': '重新激活',
+      '免费标注': '免费标注',
+      '自动': '自动',
+      '优先级': '优先级',
+      '保存': '保存',
+      '清除': '清除',
+      '数字越小越靠前': '数字越小越靠前',
+      '优先级必须是正整数': '优先级必须是正整数',
+      '标注会立即生效并持久化；优先级数字越小越靠前。': '标注会立即生效并持久化；优先级数字越小越靠前。',
+      '重新激活会清除该模型的冷却、额度与失效记录，恢复其原有优先级。': '重新激活会清除该模型的冷却、额度与失效记录，恢复其原有优先级。',
+      '操作失败：{msg}': '操作失败：{msg}',
     }
 
     const en = {
@@ -94,6 +114,25 @@ window.__ModuleLoader__.load({
       '收起完整排序': 'Hide full ranking',
       '模型池基础排序（{n} 个模型）': 'Model-pool base ranking ({n} models)',
       '灰色行表示当前未进入候选链；候补表示超出本轮尝试上限。': 'Dimmed rows are outside the current candidate chain; Standby means beyond this round’s attempt cap.',
+      '标注': 'Edit',
+      '收起': 'Done',
+      '手动免费': 'Manual free',
+      '手动计费': 'Manual paid',
+      '优先级 {n}': 'Priority {n}',
+      '额度用完': 'Quota exhausted',
+      '冷却中': 'Cooling down',
+      '失效': 'Unavailable',
+      '重新激活': 'Reactivate',
+      '免费标注': 'Free tag',
+      '自动': 'Auto',
+      '优先级': 'Priority',
+      '保存': 'Save',
+      '清除': 'Clear',
+      '数字越小越靠前': 'Lower runs first',
+      '优先级必须是正整数': 'Priority must be a positive integer',
+      '标注会立即生效并持久化；优先级数字越小越靠前。': 'Annotations apply immediately and persist; lower priority numbers run first.',
+      '重新激活会清除该模型的冷却、额度与失效记录，恢复其原有优先级。': 'Reactivate clears this model’s cooldown, quota and failure records and restores its existing priority.',
+      '操作失败：{msg}': 'Action failed: {msg}',
     }
 
     const METRIC_KEY = {
@@ -117,6 +156,12 @@ window.__ModuleLoader__.load({
       serving: '正在生成',
       'last-served': '上次成功',
       'next-up': '下一位 · 等待请求',
+    }
+
+    const BLOCK_KEY = {
+      quota: '额度用完',
+      cooldown: '冷却中',
+      unavailable: '失效',
     }
 
     /** Substitute {name} placeholders without relying on locale interpolation. */
@@ -213,6 +258,23 @@ window.__ModuleLoader__.load({
 .fmr-pill.is-standby{opacity:.7;background:color-mix(in srgb,currentColor 7%,transparent);border-color:color-mix(in srgb,currentColor 11%,transparent)}
 .fmr-metric{font-size:11px;opacity:.66;font-variant-numeric:tabular-nums;margin-left:2px}
 .fmr-row.is-current .fmr-metric{opacity:.82}
+.fmr-pill.is-manual{color:var(--fmr-accent);background:color-mix(in srgb,var(--fmr-accent) 12%,transparent);border-color:color-mix(in srgb,var(--fmr-warn) 36%,transparent)}
+.fmr-pill.is-blocked{color:var(--fmr-warn);background:color-mix(in srgb,var(--fmr-warn) 13%,transparent);border-color:color-mix(in srgb,var(--fmr-warn) 30%,transparent)}
+.fmr-btn{appearance:none;border:1px solid color-mix(in srgb,currentColor 18%,transparent);background:color-mix(in srgb,currentColor 5%,transparent);color:inherit;font:inherit;font-size:10.5px;font-weight:600;line-height:1.5;padding:1px 7px;border-radius:6px;cursor:pointer;white-space:nowrap}
+.fmr-btn:hover:not(:disabled){border-color:var(--fmr-accent);color:var(--fmr-accent)}
+.fmr-btn:focus-visible{outline:2px solid var(--fmr-accent);outline-offset:1px}
+.fmr-btn:disabled{opacity:.5;cursor:default}
+.fmr-btn.is-primary{color:var(--fmr-accent);border-color:color-mix(in srgb,var(--fmr-accent) 40%,transparent);background:color-mix(in srgb,var(--fmr-accent) 12%,transparent)}
+.fmr-btn.is-active{color:var(--dsw-alias-bg-overlay,#101419);background:var(--fmr-accent);border-color:var(--fmr-accent)}
+.fmr-row.is-editing{flex-wrap:wrap}
+.fmr-editor{flex:1 0 100%;display:flex;flex-direction:column;gap:6px;padding:7px 6px 5px;margin-top:3px;border-top:1px dashed color-mix(in srgb,currentColor 14%,transparent)}
+.fmr-editor-row{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0}
+.fmr-editor-label{font-size:11px;opacity:.7;min-width:52px}
+.fmr-seg{display:inline-flex;gap:4px;flex-wrap:wrap}
+.fmr-input{width:74px;padding:2px 6px;border-radius:6px;border:1px solid color-mix(in srgb,currentColor 20%,transparent);background:transparent;color:inherit;font:inherit;font-size:11px}
+.fmr-input:focus-visible{outline:2px solid var(--fmr-accent);outline-offset:1px}
+.fmr-editor-hint{font-size:10.5px;opacity:.55;line-height:1.5}
+.fmr-error{font-size:11px;color:var(--fmr-warn)}
 .fmr-placeholder{padding:6px 2px;font-size:12px;opacity:.62}
 .fmr-empty{padding:8px 10px;border-radius:7px;border:1px dashed color-mix(in srgb,currentColor 16%,transparent);font-size:11.5px;opacity:.66}
 .fmr-toggle{align-self:flex-start;display:inline-flex;align-items:center;gap:5px;padding:3px 2px;margin:0;border:0;background:none;color:var(--fmr-accent);font:inherit;font-size:11.5px;font-weight:550;line-height:1.5;cursor:pointer;border-radius:4px}
@@ -243,6 +305,70 @@ window.__ModuleLoader__.load({
     function RoutingPanel({ rpcCall, t }) {
       const [state, setState] = useState({ loading: true, data: null, error: null })
       const [expanded, setExpanded] = useState(false)
+      const [editingKey, setEditingKey] = useState(null)
+      const [priorityDraft, setPriorityDraft] = useState('')
+      const [action, setAction] = useState({ key: null, busy: false, error: null })
+
+      const keyOf = (row) => String(row.provider) + '\u0000' + String(row.model)
+
+      const reloadNow = async () => {
+        try {
+          const result = await rpcCall('get', {})
+          if (result && result.ok === true) {
+            setState({ loading: false, data: result.value, error: null })
+            return
+          }
+          const message = result && result.error && result.error.message ? String(result.error.message) : 'RPC failed'
+          setState((prev) => ({ loading: false, data: prev.data, error: message }))
+        } catch (error) {
+          const message = error && error.message ? String(error.message) : String(error)
+          setState((prev) => ({ loading: false, data: prev.data, error: message }))
+        }
+      }
+
+      const runAction = async (key, endpoint, payload) => {
+        setAction({ key, busy: true, error: null })
+        try {
+          const result = await rpcCall(endpoint, payload)
+          if (result && result.ok === true) {
+            await reloadNow()
+            setAction({ key, busy: false, error: null })
+            return true
+          }
+          const message = result && result.error && result.error.message ? String(result.error.message) : 'RPC failed'
+          setAction({ key, busy: false, error: String(message) })
+          return false
+        } catch (error) {
+          const message = error && error.message ? String(error.message) : String(error)
+          setAction({ key, busy: false, error: String(message) })
+          return false
+        }
+      }
+
+      const annotate = (row, patch) => runAction(keyOf(row), 'annotate', { provider: row.provider, model: row.model, ...patch })
+      const reactivate = (row) => runAction(keyOf(row), 'reactivate', { provider: row.provider, model: row.model })
+
+      const toggleEdit = (row) => {
+        const key = keyOf(row)
+        if (editingKey === key) {
+          setEditingKey(null)
+          return
+        }
+        setEditingKey(key)
+        const annotation = row.annotation || {}
+        setPriorityDraft(annotation.priority !== undefined && annotation.priority !== null ? String(annotation.priority) : '')
+        setAction({ key, busy: false, error: null })
+      }
+
+      const savePriority = (row) => {
+        const key = keyOf(row)
+        const trimmed = String(priorityDraft || '').trim()
+        if (!/^[1-9]\d*$/.test(trimmed)) {
+          setAction({ key, busy: false, error: t('优先级必须是正整数') })
+          return
+        }
+        annotate(row, { priority: Number(trimmed) })
+      }
 
       useEffect(() => {
         let alive = true
@@ -301,6 +427,10 @@ window.__ModuleLoader__.load({
           h('span', { className: 'fmr-tags' },
             currentRow ? h('span', { className: 'fmr-pill is-current' }, t('当前')) : null,
             h('span', { className: 'fmr-pill ' + (row.isFree ? 'is-free' : 'is-paid') }, row.isFree ? t('免费') : t('计费')),
+            row.annotation && row.annotation.isFree === true ? h('span', { className: 'fmr-pill is-manual' }, t('手动免费')) : null,
+            row.annotation && row.annotation.isFree === false ? h('span', { className: 'fmr-pill is-manual' }, t('手动计费')) : null,
+            row.annotation && row.annotation.priority !== undefined && row.annotation.priority !== null
+              ? h('span', { className: 'fmr-pill is-manual' }, fill(t('优先级 {n}'), { n: row.annotation.priority })) : null,
             row.available ? h('span', { className: 'fmr-pill is-verified' }, t('已验证')) : null,
             row.metricText ? h('span', { className: 'fmr-metric' }, metricLabel(t, sort.field, row.metricText)) : null,
           ),
@@ -310,7 +440,14 @@ window.__ModuleLoader__.load({
       const renderRankRow = (row) => {
         const currentRow = isCurrent(row)
         const standby = row.eligible === true && row.inQueue !== true
-        const className = 'fmr-row' + (currentRow ? ' is-current' : '') + (row.eligible === true ? '' : ' is-blocked')
+        const annotation = row.annotation || {}
+        const key = keyOf(row)
+        const editing = editingKey === key
+        const busy = action.busy && action.key === key
+        const error = action.error && action.key === key ? action.error : null
+        const blockedReason = typeof row.blockedReason === 'string' ? row.blockedReason : null
+        const canReactivate = blockedReason === 'quota' || blockedReason === 'cooldown' || blockedReason === 'unavailable'
+        const className = 'fmr-row' + (currentRow ? ' is-current' : '') + (row.eligible === true ? '' : ' is-blocked') + (editing ? ' is-editing' : '')
         return h('li', { key: 'r-' + row.provider + '/' + row.model, className },
           h('span', { className: 'fmr-rank' }, String(row.rank).padStart(2, '0')),
           h('span', { className: 'fmr-identity' },
@@ -321,9 +458,83 @@ window.__ModuleLoader__.load({
           h('span', { className: 'fmr-tags' },
             currentRow ? h('span', { className: 'fmr-pill is-current' }, t('当前')) : null,
             h('span', { className: 'fmr-pill ' + (row.isFree ? 'is-free' : 'is-paid') }, row.isFree ? t('免费') : t('计费')),
+            annotation.isFree === true ? h('span', { className: 'fmr-pill is-manual' }, t('手动免费')) : null,
+            annotation.isFree === false ? h('span', { className: 'fmr-pill is-manual' }, t('手动计费')) : null,
+            annotation.priority !== undefined && annotation.priority !== null
+              ? h('span', { className: 'fmr-pill is-manual' }, fill(t('优先级 {n}'), { n: annotation.priority })) : null,
+            blockedReason && BLOCK_KEY[blockedReason]
+              ? h('span', { className: 'fmr-pill is-blocked' }, t(BLOCK_KEY[blockedReason])) : null,
             standby ? h('span', { className: 'fmr-pill is-standby' }, t('候补')) : null,
             row.metricText ? h('span', { className: 'fmr-metric' }, metricLabel(t, sort.field, row.metricText)) : null,
+            canReactivate ? h('button', {
+              type: 'button',
+              className: 'fmr-btn is-primary',
+              disabled: busy,
+              title: t('重新激活会清除该模型的冷却、额度与失效记录，恢复其原有优先级。'),
+              onClick: () => reactivate(row),
+            }, t('重新激活')) : null,
+            h('button', {
+              type: 'button',
+              className: 'fmr-btn' + (editing ? ' is-active' : ''),
+              'aria-expanded': editing ? 'true' : 'false',
+              onClick: () => toggleEdit(row),
+            }, editing ? t('收起') : t('标注')),
           ),
+          editing ? h('div', { className: 'fmr-editor' },
+            h('div', { className: 'fmr-editor-row' },
+              h('span', { className: 'fmr-editor-label' }, t('免费标注')),
+              h('div', { className: 'fmr-seg' },
+                h('button', {
+                  type: 'button',
+                  disabled: busy,
+                  className: 'fmr-btn' + (annotation.isFree === undefined ? ' is-active' : ''),
+                  onClick: () => annotate(row, { isFree: null }),
+                }, t('自动')),
+                h('button', {
+                  type: 'button',
+                  disabled: busy,
+                  className: 'fmr-btn' + (annotation.isFree === true ? ' is-active' : ''),
+                  onClick: () => annotate(row, { isFree: true }),
+                }, t('免费')),
+                h('button', {
+                  type: 'button',
+                  disabled: busy,
+                  className: 'fmr-btn' + (annotation.isFree === false ? ' is-active' : ''),
+                  onClick: () => annotate(row, { isFree: false }),
+                }, t('计费')),
+              ),
+            ),
+            h('div', { className: 'fmr-editor-row' },
+              h('span', { className: 'fmr-editor-label' }, t('优先级')),
+              h('input', {
+                type: 'number',
+                min: 1,
+                step: 1,
+                value: priorityDraft,
+                placeholder: t('数字越小越靠前'),
+                'aria-label': t('优先级'),
+                className: 'fmr-input',
+                onChange: (event) => setPriorityDraft(event.target.value),
+                onKeyDown: (event) => { if (event.key === 'Enter') savePriority(row) },
+              }),
+              h('button', {
+                type: 'button',
+                disabled: busy,
+                className: 'fmr-btn is-primary',
+                onClick: () => savePriority(row),
+              }, t('保存')),
+              annotation.priority !== undefined && annotation.priority !== null
+                ? h('button', {
+                    type: 'button',
+                    disabled: busy,
+                    className: 'fmr-btn',
+                    onClick: () => annotate(row, { priority: null }),
+                  }, t('清除'))
+                : null,
+            ),
+            error ? h('div', { className: 'fmr-error' }, fill(t('操作失败：{msg}'), { msg: error })) : null,
+            h('div', { className: 'fmr-editor-hint' }, t('标注会立即生效并持久化；优先级数字越小越靠前。')),
+          ) : null,
         )
       }
 

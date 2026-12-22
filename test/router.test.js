@@ -14,6 +14,7 @@ import { QuotaManager } from '../src/quota-manager.js'
 import { CooldownTracker } from '../src/cooldown.js'
 import { PoolResolver } from '../src/pool.js'
 import { AvailabilityProber } from '../src/availability-prober.js'
+import { ROUTER_VIEW_VERSION } from '../src/router-view.js'
 
 // ---- helpers ---------------------------------------------------------------
 
@@ -591,8 +592,9 @@ test('apply registers the route into the GUI catalog and returns a valid (undefi
   assert.equal(calls.effects.length, 1)
   const dispose = calls.effects[0]()
   assert.equal(typeof dispose, 'function', 'lifecycle effect must return a disposer')
-  // The routing panel's read-only RPC is registered behind webServer + connection.
-  assert.deepEqual(calls.injected, [['webServer', 'connection']])
+  // Settings service (modelAnnotations writes) is injected first; the routing
+  // panel's read-only RPC is registered behind webServer + connection.
+  assert.deepEqual(calls.injected, [['settings'], ['webServer', 'connection']])
   assert.equal(calls.routes.length, 1)
   assert.equal(calls.routes[0].kind, 'prefix')
   assert.equal(calls.routes[0].path, '/freemodels-router-state')
@@ -601,7 +603,7 @@ test('apply registers the route into the GUI catalog and returns a valid (undefi
   assert.equal(view.route.provider, 'freemodels')
   assert.equal(view.route.modelId, 'auto')
   assert.equal(view.sort.field, 'paramsAndContext')
-  assert.equal(view.version, 1)
+  assert.equal(view.version, ROUTER_VIEW_VERSION)
   await dispose()
   assert.equal(routeDisposed, true, 'unloading the plugin must unregister its RPC route')
 })

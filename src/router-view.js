@@ -23,8 +23,9 @@
  */
 
 import { metricValue, isFreeModel } from './sorter.js'
+import { pairKey } from './cooldown.js'
 
-export const ROUTER_VIEW_VERSION = 1
+export const ROUTER_VIEW_VERSION = 2
 
 function rowId(row) {
   const id = row?.id ?? row?.model
@@ -111,6 +112,30 @@ export function buildRouterView({ config, pool, quotaManager, cooldownTracker, a
     rows.push({ row, provider: String(row.provider), id })
   }
 
+  const excludedProviders = new Set(Array.isArray(config.excludeProviders) ? config.excludeProviders : [])
+  const blockedReasonFor = (provider, id) => {
+    if (provider === config.providerRoute) return 'self'
+    if (excludedProviders.has(provider)) return 'excluded'
+    const poolId = pool.poolResolver?.resolvePoolId?.(provider, id)
+      ?? availabilityProber?.poolResolver?.resolvePoolId?.(provider, id)
+      ?? undefined
+    if (quotaManager?.isExhausted?.(provider, id, poolId)) return 'quota'
+    if (cooldownTracker?.isCoolingDown?.(pairKey(provider, id), poolId)) return 'cooldown'
+    if (availabilityProber?.getStatus?.(provider, id)?.status === 'unavailable') return 'unavailable'
+    return null
+  }
+  const annotationFor = (provider, id) => {
+    for (const entry of config.modelAnnotations ?? []) {
+      if (entry.provider === provider && entry.model === id) {
+        return {
+          ...(entry.isFree === undefined ? {} : { isFree: entry.isFree }),
+          ...(entry.priority === undefined ? {} : { priority: entry.priority }),
+        }
+      }
+    }
+    return null
+  }
+
   // One call to the router's own filter/order code: the panel can never drift
   // from what stream() would do. No sticky key is passed — the list is the
   // session-independent base order; the live current model is reported above.
@@ -138,6 +163,7 @@ export function buildRouterView({ config, pool, quotaManager, cooldownTracker, a
       name: displayName(row, model),
       isFree: candidate.isFree === true,
       available: candidate.status === 'available',
+      annotation: annotationFor(provider, model),
       metric: metricForApi(row, sortField),
       metricText: formatMetric(row, sortField),
     }
@@ -157,6 +183,8 @@ export function buildRouterView({ config, pool, quotaManager, cooldownTracker, a
       name: displayName(row, id),
       isFree: free,
       eligible: eligibleKeys.has(key),
+      blockedReason: blockedReasonFor(provider, id),
+      annotation: annotationFor(provider, id),
       inQueue: queuePositions.has(key),
       queuePosition: queuePositions.get(key) ?? null,
       metric: metricForApi(row, sortField),

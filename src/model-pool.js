@@ -135,7 +135,7 @@ export class ModelPool {
       const sorted = []
       for (const [provider, list] of models) {
         for (const patched of this.mergedModels(provider, list)) {
-          sorted.push({ provider, ...patched })
+          sorted.push(this.applyAnnotation({ provider, ...patched }))
         }
       }
       // Sorting is display/route-order only: every model stays in the snapshot.
@@ -156,6 +156,51 @@ export class ModelPool {
     } finally {
       if (generation === this.#generation) this.refreshing = false
     }
+  }
+
+  /** Manual annotation entry for one provider/model, if any. */
+  annotationFor(provider, id) {
+    const list = this.config.modelAnnotations
+    if (!Array.isArray(list)) return undefined
+    for (const entry of list) {
+      if (entry.provider === provider && entry.model === id) return entry
+    }
+    return undefined
+  }
+
+  /** Return a row copy carrying the current manual free/priority annotation. */
+  applyAnnotation(row) {
+    const id = row?.id ?? row?.model
+    const entry = id ? this.annotationFor(row.provider, id) : undefined
+    if (!entry) {
+      if (row?.manualFree === undefined && row?.manualPriority === undefined) return row
+      const clone = { ...row }
+      delete clone.manualFree
+      delete clone.manualPriority
+      return clone
+    }
+    const clone = { ...row }
+    if (entry.isFree === undefined) delete clone.manualFree
+    else clone.manualFree = entry.isFree
+    if (entry.priority === undefined) delete clone.manualPriority
+    else clone.manualPriority = entry.priority
+    return clone
+  }
+
+  /** Re-sort the current catalog after a live annotation edit, without a registry walk. */
+  reapplyAnnotations() {
+    const sorted = []
+    for (const [provider, list] of this.models) {
+      for (const patched of this.mergedModels(provider, list)) {
+        sorted.push(this.applyAnnotation({ provider, ...patched }))
+      }
+    }
+    const routed = sortModels(sorted, this.config)
+    this.snapshot = Object.freeze({
+      ...this.snapshot,
+      sorted: Object.freeze(routed),
+    })
+    return this.snapshot
   }
 
   /** Debounced refresh; N bursts of `llm/adapters-updated` become one walk. */
@@ -235,19 +280,27 @@ export class ModelPool {
       if (cooldownTracker?.isCoolingDown(pair, poolId)) continue
       const status = availabilityProber?.getStatus?.(provider, id)?.status
       if (status === 'unavailable') continue
+      const annotation = this.annotationFor(provider, id)
       eligible.push({
         provider,
         model: id,
         poolId,
         status: status === 'available' ? 'available' : 'unknown',
         isFree: isFreeModel(row),
+        ...(annotation?.priority !== undefined ? { priority: annotation.priority } : {}),
       })
     }
-    // Available-first inside the sorted order, unknown after — a probe-verified
-    // model beats a bigger context window that was never seen to answer.
-    const available = eligible.filter(c => c.status === 'available')
-    const unknown = eligible.filter(c => c.status !== 'available')
-    let chain = [...available, ...unknown]
+    // Manual priority pins always lead (ascending), then probe-verified
+    // models, then unknown-but-not-blocked ones.
+    const pinned = []
+    const available = []
+    const unknown = []
+    for (const candidate of eligible) {
+      if (typeof candidate.priority === 'number') pinned.push(candidate)
+      else if (candidate.status === 'available') available.push(candidate)
+      else unknown.push(candidate)
+    }
+    let chain = [...pinned, ...available, ...unknown]
     if (sticky && this.config.sessionStickiness) {
       const index = chain.findIndex(c => c.provider === sticky.provider && c.model === sticky.model)
       if (index > 0) chain = [chain[index], ...chain.slice(0, index), ...chain.slice(index + 1)]
@@ -287,7 +340,9 @@ export class ModelPool {
             // Re-sort with the new numbers; cheap at catalog sizes.
             const sorted = []
             for (const [prov, list] of this.models) {
-              for (const patched of this.mergedModels(prov, list)) sorted.push({ provider: prov, ...patched })
+              for (const patched of this.mergedModels(prov, list)) {
+                sorted.push(this.applyAnnotation({ provider: prov, ...patched }))
+              }
             }
             this.snapshot = Object.freeze({
               ...this.snapshot,

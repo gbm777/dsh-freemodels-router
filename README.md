@@ -25,7 +25,7 @@ dsh plugin --profile desktop add github:gbm777/dsh-freemodels-router
 也可以直接安装一个 GitHub Release 附带的预构建 tarball：
 
 ```bash
-dsh plugin --profile web add https://github.com/gbm777/dsh-freemodels-router/releases/download/v4.0.1/dsh-freemodels-router-4.0.1.tgz
+dsh plugin --profile web add https://github.com/gbm777/dsh-freemodels-router/releases/download/v4.1.0/dsh-freemodels-router-4.1.0.tgz
 ```
 
 ### 从源码本地开发
@@ -76,6 +76,14 @@ dsh plugin --profile web remove dsh-freemodels-router
 
 排序规则与真实接力共用同一套代码：`isFreeModel` 判定为免费的模型（显式价格为 0 / `multiplier === 0`，或目录里可见的零倍率显示名如 `Hy4 flash · x0.00`、`free`/`免费` 标记等）优先，其后按 `sortField` 从优到劣，未知值垫底、同分保持原目录顺序。**排序在展平后的全部供应商模型上做一次全局比较，不按供应商分组。** 默认 `sortField: paramsAndContext`（参数量优先、上下文长度次之，均降序）：先按参数量从大到小，参数量相同/缺失时按上下文长度从大到小；参数量取供应商给出的元数据或名称/描述里的显式规模（如 `Qwen4-35B-A3B` → 35B）。真实 DSH 目录行大多不公布参数量，这类模型改用上下文长度参与全局排序，因此不会被挤回供应商目录顺序、也不会被过滤。面板是只读观测面，配置仍以 `cordis.patch.yml` 为准。
 
+在「展开全部 N 个模型排序」中每行可点「标注」：
+
+- **免费标注**：手动把模型标为免费或计费（可选自动）。手动标注会覆盖自动判定，并参与免费优先排序。
+- **优先级**：填写正整数并保存，数字越小越靠前；带优先级的模型始终排在未标注模型之前，并按优先级升序。清除后恢复自动排序。
+- **重新激活**：对额度用完 / 冷却中 / 失效的模型显示。点击后清除该模型的冷却、额度占用与探测失效记录，模型回到候选中并按原有手动优先级或自动排序恢复位置。
+
+标注保存在 `modelAnnotations`（volatile 配置项）中，通过设置服务即时持久化，无需重启。
+
 ### 与 v3（dsh-model-auto-organizer）的架构差异
 
 | | v3 | v4 |
@@ -97,6 +105,7 @@ dsh plugin --profile web remove dsh-freemodels-router
 - `quotaDetection.providers`: 可选的余额/额度 API 主动探测（deepseek/openrouter 内置解析；默认空 = 纯被动观测）
 - `availabilityProbe.mode`: 默认 `off` —— 接力尝试本身就是可用性证据；`minimal_chat` 会真实花费 token，按需开启
 - `autoContextWindow`/`autoMaxOutputTokens`: freemodels/auto 的静态元数据（不随链首抖动）
+- `modelAnnotations`: 手动标注列表 `{ provider, model, isFree?, priority? }`（volatile，可在面板中即时修改）：`isFree` 覆盖自动免费判定，`priority` 为正整数、数字越小越靠前且优先于自动排序
 
 ## 隐私与权限
 
@@ -108,7 +117,7 @@ dsh plugin --profile web remove dsh-freemodels-router
 ## 测试
 
 ```bash
-npm test   # node --test test/，37 个用例：契约（含 prepareCall）、配置、排序、接力、无内容泄漏、自递归、防抖、路由观测、面板入口
+npm test   # node --test test/，42 个用例：契约（含 prepareCall）、配置、排序、手动标注/优先级、接力、无内容泄漏、自递归、防抖、路由观测、面板入口
 ```
 
 ## License
@@ -132,7 +141,15 @@ npm test   # node --test test/，37 个用例：契约（含 prepareCall）、�
 
 ### Routing panel
 
-Settings → Models → the **Freemodels** provider card shows a read-only routing panel (1s refresh, no probing, no quota consumed): which candidate is up now (trying / generating / last served / next up), the ordered candidate chain actually used this round (up to `maxChainLength`), and an expandable full ranking of the pool. The panel and the real failover share the same sorting code.
+Settings → Models → the **Freemodels** provider card shows a routing panel (1s refresh, no probing, no quota consumed): which candidate is up now (trying / generating / last served / next up), the ordered candidate chain actually used this round (up to `maxChainLength`), and an expandable full ranking of the pool. The panel and the real failover share the same sorting code.
+
+Each row in the expanded ranking has an **Edit** control:
+
+- **Free tag**: manually mark a model as free or paid (or Auto). A manual tag overrides automatic detection and drives the free-first ordering.
+- **Priority**: save a positive integer; lower numbers run first and pinned models always precede unpinned ones. Clearing it restores automatic ordering.
+- **Reactivate**: offered on models marked quota-exhausted / cooling down / unavailable. It clears the model's cooldown, quota markers and probe-unavailable record, returning it to the chain at its existing manual priority or automatic rank.
+
+Annotations live in the volatile `modelAnnotations` setting and persist immediately through the settings service without a restart.
 
 ### Install
 
@@ -144,7 +161,7 @@ Restart DeepSeek Harness afterwards. Requires DSH `^0.3.0-rc.4` and Node.js `>=2
 
 ### Configuration
 
-See `cordis.patch.yml` for the full default config. Highlights: `sortField`, `maxChainLength`, `excludeProviders`, `cooldownMinutes`, `sessionStickiness`, `quotaDetection.providers`, `availabilityProbe.mode`, `autoContextWindow` / `autoMaxOutputTokens`.
+See `cordis.patch.yml` for the full default config. Highlights: `sortField`, `maxChainLength`, `excludeProviders`, `cooldownMinutes`, `sessionStickiness`, `quotaDetection.providers`, `availabilityProbe.mode`, `autoContextWindow` / `autoMaxOutputTokens`, `modelAnnotations` (manual free/paid tag and priority pin, live-editable via the panel).
 
 ### Privacy
 

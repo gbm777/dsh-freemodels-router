@@ -11,7 +11,7 @@
         autoContextWindow: 262144
 
         # ---- internal routing (freemodels-only; never touches other picks) ----
-        sortField: parameterCount       # parameterCount = 高参数优先；可选 contextWindow | maxOutputTokens | multiplier
+        sortField: paramsAndContext     # paramsAndContext = 参数量优先、上下文次之；可选 parameterCount | contextWindow | maxOutputTokens | multiplier
         freeFirst: true
         maxChainLength: 10
         excludeProviders: []            # providers the AUTO chain skips (manual picks unaffected)

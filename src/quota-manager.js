@@ -217,6 +217,14 @@ export class QuotaManager {
     }
   }
 
+  /**
+   * Manual reactivation: drop the provider-level snapshot that blocks every
+   * model of a provider. Model/pool scoped snapshots are untouched.
+   */
+  clearProvider(provider) {
+    this.snapshots.delete(QuotaManager.providerKey(provider))
+  }
+
   /** Clear expired error markers (called from the background loop). */
   tick() {
     const now = this.now()

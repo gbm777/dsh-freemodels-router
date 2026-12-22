@@ -9,9 +9,11 @@
  * Schemastery cannot express (integer steps, exclusive minima, regex URLs)
  * stay in `normalizeConfig`.
  *
- * Only `enrichMetrics` is live-editable. `applyInner` reads that reference on
- * every pool cycle through a getter (see index.js); changing any other field
- * restarts the plugin, which rebuilds the adapter and its static registrations.
+ * `enrichMetrics` and `modelAnnotations` are live-editable. `applyInner` reads
+ * those references through getters on the normalized config (config.js), so a
+ * settings save takes effect without restarting the plugin. Changing any other
+ * field restarts the plugin, which rebuilds the adapter and its static
+ * registrations.
  *
  * @module dsh-freemodels-router/config-schema
  */
@@ -37,6 +39,14 @@ const providerHttp = z.object({
   catalogPath: z.string(),
   isFree: z.boolean(),
   allowAnonymous: z.boolean(),
+})
+
+/** One manual model annotation: free override and/or priority pin. */
+const modelAnnotation = z.object({
+  provider: z.string().min(1),
+  model: z.string().min(1),
+  isFree: z.boolean(),
+  priority: integer,
 })
 
 /** One custom shared-pool rule. Extra provider fields are preserved by object resolution. */
@@ -77,6 +87,8 @@ export const Config = z.object({
     .description('Prefer the model that last served this session.'),
   enrichMetrics: z.boolean().default(DEFAULT_CONFIG.enrichMetrics).volatile()
     .description('Live setting: fill missing catalog metrics via resolveModelInfo before sorting.'),
+  modelAnnotations: z.array(modelAnnotation).default([]).volatile()
+    .description('Live setting: manual per-model free overrides and priority pins.'),
 
   // --- custom shared pools -------------------------------------------------
   pools: z.union([z.array(poolEntry), z.dict(poolEntry)]).default([])

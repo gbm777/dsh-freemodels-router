@@ -74,6 +74,10 @@ export const DEFAULT_CONFIG = Object.freeze({
   // Background fill-in of catalog metrics (contextWindow ...) via
   // llm.resolveModelInfo so sortField has real numbers to sort on.
   enrichMetrics: true,
+  // Manual per-model annotations: [{ provider, model, isFree?, priority? }].
+  // Live-editable through the settings service; priority ascending pins a
+  // model ahead of the automatic free/metric order.
+  modelAnnotations: [],
 
   // --- custom shared pools -------------------------------------------------
   // [{ poolId: 'my-gateway::free', provider: 'my-gateway', pattern: ':free$' }]
@@ -154,6 +158,40 @@ function stringArray(value, path) {
     throw new ConfigError(`${path} must be an array of strings`)
   }
   return [...value]
+}
+
+/** Validate and copy the manual model-annotation list. */
+export function normalizeModelAnnotations(raw, path = 'modelAnnotations') {
+  if (raw === undefined) return []
+  if (!Array.isArray(raw)) throw new ConfigError(`${path} must be an array`)
+  const out = []
+  const indexByKey = new Map()
+  for (let i = 0; i < raw.length; i++) {
+    const entry = raw[i]
+    if (!isPlainObject(entry)) throw new ConfigError(`${path}[${i}] must be an object`)
+    const provider = typeof entry.provider === 'string' ? entry.provider.trim() : ''
+    if (!provider) throw new ConfigError(`${path}[${i}].provider must be a non-empty string`)
+    const model = typeof entry.model === 'string' ? entry.model.trim() : ''
+    if (!model) throw new ConfigError(`${path}[${i}].model must be a non-empty string`)
+    const annotation = { provider, model }
+    if (entry.isFree !== undefined) {
+      annotation.isFree = boolValue(entry.isFree, undefined, `${path}[${i}].isFree`)
+    }
+    if (entry.priority !== undefined) {
+      annotation.priority = numberValue(entry.priority, undefined, `${path}[${i}].priority`, { min: 1, integer: true })
+    }
+    if (annotation.isFree === undefined && annotation.priority === undefined) {
+      throw new ConfigError(`${path}[${i}] must set isFree or priority`)
+    }
+    const key = `${provider}\u0000${model}`
+    if (indexByKey.has(key)) {
+      out[indexByKey.get(key)] = annotation
+    } else {
+      indexByKey.set(key, out.length)
+      out.push(annotation)
+    }
+  }
+  return out
 }
 
 function normalizePools(raw) {
@@ -299,6 +337,14 @@ export function normalizeConfig(raw = {}) {
     DEFAULT_CONFIG.enrichMetrics,
     'enrichMetrics',
   )
+  const modelAnnotationsRef = raw.modelAnnotations !== null
+    && typeof raw.modelAnnotations === 'object'
+    && typeof raw.modelAnnotations.get === 'function'
+    ? raw.modelAnnotations
+    : null
+  const initialModelAnnotations = normalizeModelAnnotations(
+    modelAnnotationsRef ? modelAnnotationsRef.get() : raw.modelAnnotations,
+  )
 
   const config = {
     providerRoute: nonEmptyStringValue(raw.providerRoute, DEFAULT_CONFIG.providerRoute, 'providerRoute'),
@@ -314,6 +360,7 @@ export function normalizeConfig(raw = {}) {
     cooldownMinutes: numberValue(raw.cooldownMinutes, DEFAULT_CONFIG.cooldownMinutes, 'cooldownMinutes', { min: 0, exclusiveMin: true }),
     sessionStickiness: boolValue(raw.sessionStickiness, DEFAULT_CONFIG.sessionStickiness, 'sessionStickiness'),
     enrichMetrics: initialEnrichMetrics,
+    modelAnnotations: initialModelAnnotations,
     pools: normalizePools(raw.pools),
     quotaDetection,
     availabilityProbe,
@@ -330,6 +377,20 @@ export function normalizeConfig(raw = {}) {
         // The host validates every write against the schema; fall back to the
         // last known-good initial value if a non-boolean ever slips through.
         return typeof current === 'boolean' ? current : initialEnrichMetrics
+      },
+    })
+  }
+  if (modelAnnotationsRef) {
+    Object.defineProperty(config, 'modelAnnotations', {
+      enumerable: true,
+      configurable: true,
+      get() {
+        try {
+          return normalizeModelAnnotations(modelAnnotationsRef.get())
+        } catch {
+          // A malformed live value must never poison routing; keep last good.
+          return initialModelAnnotations
+        }
       },
     })
   }

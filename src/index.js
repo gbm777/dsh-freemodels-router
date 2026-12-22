@@ -193,11 +193,166 @@ async function applyInner(ctx, rawConfig = {}) {
     }
     return view
   }
+  // Manual reactivation: clear every penalty recorded against one model —
+  // cooldown pair, its shared pool, quota-exhaustion markers (pair / pool /
+  // provider level) and probe-unavailable records. Because no priority state
+  // is stored as a penalty, the model re-enters the chain at its manual
+  // annotation priority or its automatic ranking.
+  const reactivateModel = (payload = {}) => {
+    const provider = typeof payload?.provider === 'string' ? payload.provider.trim() : ''
+    const model = typeof payload?.model === 'string' ? payload.model.trim() : ''
+    if (!provider || !model) {
+      return { ok: false, error: { code: 'bad-request', message: 'provider and model are required' } }
+    }
+    const pair = pairKey(provider, model)
+    const poolId = poolResolver.resolvePoolId(provider, model) ?? undefined
+    cooldownTracker.clear(pair, poolId)
+    quotaManager.clearExhausted(provider, model, poolId)
+    quotaManager.clearProvider(provider)
+    availabilityProber.clearRecord(provider, model)
+    trace('model-reactivated', { provider, model, poolId: poolId ?? null })
+    log.info?.(`freemodels: manually reactivated ${provider}/${model}`)
+    return { ok: true, value: { provider, model, poolId: poolId ?? null, reactivatedAt: now() } }
+  }
+
+  // Manual annotation editing (free override + priority pin). The Models page
+  // card writes modelAnnotations through the host settings service, which
+  // persists to the profile patch and commits the new array into this
+  // plugin's volatile ref without a restart.
+  let settingsService
+  try {
+    if (typeof ctx.inject === 'function') {
+      ctx.inject(['settings'], (sctx) => {
+        settingsService = sctx.settings
+        if (typeof sctx.effect === 'function') {
+          sctx.effect(() => () => {
+            if (settingsService === sctx.settings) settingsService = undefined
+          })
+        }
+      })
+    }
+  } catch (error) {
+    log.warn?.(`freemodels: settings service unavailable: ${error?.message || error}`)
+  }
+  const resolveSettings = () => {
+    if (settingsService && typeof settingsService.mutate === 'function') return settingsService
+    try {
+      if (typeof ctx.get === 'function') {
+        const late = ctx.get('settings', false)
+        if (late && typeof late.mutate === 'function') {
+          settingsService = late
+          return late
+        }
+      }
+    } catch { /* fall through to property access */ }
+    if (ctx.settings && typeof ctx.settings.mutate === 'function') {
+      settingsService = ctx.settings
+      return settingsService
+    }
+    return undefined
+  }
+
+  const badAnnotationRequest = (message) => ({ ok: false, error: { code: 'bad-request', message } })
+
+  const parseAnnotationPatch = (payload) => {
+    if (payload == null || typeof payload !== 'object' || Array.isArray(payload)) {
+      return badAnnotationRequest('invalid annotation payload')
+    }
+    const provider = typeof payload.provider === 'string' ? payload.provider.trim() : ''
+    const model = typeof payload.model === 'string' ? payload.model.trim() : ''
+    if (!provider || !model) return badAnnotationRequest('provider and model are required')
+    const patch = {}
+    if (Object.prototype.hasOwnProperty.call(payload, 'isFree')) {
+      if (payload.isFree === null || payload.isFree === undefined) patch.isFree = null
+      else if (typeof payload.isFree === 'boolean') patch.isFree = payload.isFree
+      else return badAnnotationRequest('isFree must be a boolean or null')
+    }
+    if (Object.prototype.hasOwnProperty.call(payload, 'priority')) {
+      if (payload.priority === null || payload.priority === undefined) patch.priority = null
+      else if (Number.isInteger(payload.priority) && payload.priority >= 1) patch.priority = payload.priority
+      else return badAnnotationRequest('priority must be an integer >= 1 or null')
+    }
+    if (!Object.prototype.hasOwnProperty.call(patch, 'isFree')
+      && !Object.prototype.hasOwnProperty.call(patch, 'priority')) {
+      return badAnnotationRequest('isFree or priority is required')
+    }
+    return { ok: true, provider, model, patch }
+  }
+
+  let annotationWrites = Promise.resolve()
+  const applyAnnotation = async (request) => {
+    const settings = resolveSettings()
+    if (!settings) {
+      return { ok: false, error: { code: 'unavailable', message: 'settings service is unavailable' } }
+    }
+    const current = Array.isArray(config.modelAnnotations)
+      ? config.modelAnnotations.map(entry => ({ ...entry }))
+      : []
+    const index = current.findIndex(entry => entry.provider === request.provider && entry.model === request.model)
+    const existing = index >= 0 ? current[index] : undefined
+    const isFree = Object.prototype.hasOwnProperty.call(request.patch, 'isFree')
+      ? (request.patch.isFree === null ? undefined : request.patch.isFree)
+      : existing?.isFree
+    const priority = Object.prototype.hasOwnProperty.call(request.patch, 'priority')
+      ? (request.patch.priority === null ? undefined : request.patch.priority)
+      : existing?.priority
+    const nextEntry = { provider: request.provider, model: request.model }
+    if (isFree !== undefined) nextEntry.isFree = isFree
+    if (priority !== undefined) nextEntry.priority = priority
+    const keep = nextEntry.isFree !== undefined || nextEntry.priority !== undefined
+    const next = current.slice()
+    if (keep) {
+      if (index >= 0) next[index] = nextEntry
+      else next.push(nextEntry)
+    } else if (index >= 0) {
+      next.splice(index, 1)
+    }
+    if (JSON.stringify(next) === JSON.stringify(current)) {
+      return { ok: true, value: { annotation: keep ? nextEntry : null, annotations: next } }
+    }
+    await settings.mutate(settingsNs, [{ op: 'set', path: ['modelAnnotations'], value: next }])
+    // The volatile ref now carries the new array; re-sort from the existing
+    // catalog snapshot without another registry walk.
+    try {
+      pool.reapplyAnnotations()
+    } catch (error) {
+      log.warn?.(`freemodels: annotation re-sort failed: ${error?.message || error}`)
+    }
+    trace('model-annotated', {
+      provider: request.provider,
+      model: request.model,
+      isFree: nextEntry.isFree ?? null,
+      priority: nextEntry.priority ?? null,
+      kept: keep,
+    })
+    log.info?.(`freemodels: manual annotation saved for ${request.provider}/${request.model}`)
+    return { ok: true, value: { annotation: keep ? nextEntry : null, annotations: next } }
+  }
+
+  const annotateModel = (payload) => {
+    const parsed = parseAnnotationPatch(payload)
+    if (!parsed.ok) return Promise.resolve(parsed)
+    const task = annotationWrites.then(async () => {
+      try {
+        return await applyAnnotation(parsed)
+      } catch (error) {
+        log.warn?.(`freemodels: annotation write failed: ${error?.message || error}`)
+        return {
+          ok: false,
+          error: { code: 'write-failed', message: String(error?.message ?? error).slice(0, 300) },
+        }
+      }
+    })
+    annotationWrites = task.then(() => undefined, () => undefined)
+    return task
+  }
+
   let disposeRouterRoute
   const installRouterRoute = (svcCtx) => {
     try {
       const { route } = createRouterRpc({
         getView: getRoutingView,
+        actions: { annotate: annotateModel, reactivate: reactivateModel },
         getFence: () => svcCtx.connection,
         log,
       })
@@ -362,6 +517,9 @@ async function applyInner(ctx, rawConfig = {}) {
     cooldownTracker,
     activity,
     getRoutingView,
+    reactivate: reactivateModel,
+    annotate: annotateModel,
+    reapplyAnnotations: () => pool.reapplyAnnotations(),
   }
   let provided = false
   try {

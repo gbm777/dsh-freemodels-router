@@ -225,6 +225,14 @@ export class AvailabilityProber {
     return [...this.records.values()].map(r => this.#public(r))
   }
 
+  /**
+   * Manual reactivation: forget the probe record for one pair, so the model
+   * returns to `unknown` and becomes eligible again.
+   */
+  clearRecord(provider, model) {
+    this.records.delete(pairKey(provider, model))
+  }
+
   catalogStatus(provider) {
     return this.catalogs.get(provider) ?? {
       provider,

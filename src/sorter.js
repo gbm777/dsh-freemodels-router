@@ -57,6 +57,9 @@ function hasFreeToken(text) {
  */
 export function isFreeModel(model) {
   if (!model || typeof model !== 'object') return false
+  // Manual annotation wins over every catalog-derived signal.
+  if (model.manualFree === true) return true
+  if (model.manualFree === false) return false
   if (model.pricing === 'free' || model.pricing === 'FREE') return true
   if (model.pricing && typeof model.pricing === 'object') {
     // { prompt: 0, completion: 0 } / { input: 0, output: 0 } => free
@@ -213,9 +216,18 @@ export function sortModels(models, config = {}) {
     model,
     index,
     free: isFreeModel(model) ? 0 : 1,
+    // Manual priority pins come first (ascending); unpinned models follow.
+    priority: typeof model.manualPriority === 'number' && Number.isFinite(model.manualPriority)
+      ? model.manualPriority
+      : Number.POSITIVE_INFINITY,
     key: metricTuple(model, sortField),
   }))
   decorated.sort((a, b) => {
+    if (a.priority !== b.priority) {
+      if (a.priority === Number.POSITIVE_INFINITY) return 1
+      if (b.priority === Number.POSITIVE_INFINITY) return -1
+      return a.priority - b.priority
+    }
     if (freeFirst && a.free !== b.free) return a.free - b.free
     const byMetric = compareTuples(a.key, b.key)
     if (byMetric !== 0) return byMetric
