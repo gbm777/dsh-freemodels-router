@@ -22,6 +22,9 @@ export class ConfigError extends Error {
 }
 
 export const SORT_FIELDS = Object.freeze([
+  // Composite default: parameter count first, context-window length second,
+  // both descending across one global cross-provider free-model pool.
+  'paramsAndContext',
   'contextWindow',
   'parameterCount',
   'maxOutputTokens',
@@ -56,9 +59,11 @@ export const DEFAULT_CONFIG = Object.freeze({
   autoMaxOutputTokens: undefined,
 
   // --- internal routing ----------------------------------------------------
-  // Free models first, then the largest known parameter count. Catalogs that
-  // do not publish a size keep their original order inside each group.
-  sortField: 'parameterCount',
+  // Free models first, then a global descending sort across ALL providers by
+  // parameter count, with context-window length as the second key (catalogs
+  // that publish no size still compete on context instead of falling back to
+  // per-provider catalog order).
+  sortField: 'paramsAndContext',
   freeFirst: true,
   maxChainLength: 10,
   excludeProviders: [],

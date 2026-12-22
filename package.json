@@ -1,6 +1,6 @@
 {
   "name": "dsh-freemodels-router",
-  "version": "4.0.0",
+  "version": "4.0.1",
   "description": "DSH plugin: registers the virtual 'freemodels' provider whose single 'auto' model routes through a free-first, quota-aware candidate chain. Manual picks of concrete models bypass it entirely.",
   "type": "module",
   "main": "./src/index.js",

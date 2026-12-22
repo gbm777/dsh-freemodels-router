@@ -33,10 +33,12 @@ window.__ModuleLoader__.load({
       '仅按指标排序': '仅按指标排序',
       '上下文窗口越大越优先': '上下文窗口越大越优先',
       '参数规模越大越优先': '参数规模越大越优先',
+      '参数与上下文越大越优先': '参数优先 · 上下文次之 · 全局降序',
       '最大输出越大越优先': '最大输出越大越优先',
       '倍率越低越优先': '倍率越低越优先',
       '上下文窗口': '上下文窗口',
       '参数规模': '参数规模',
+      '参数与上下文': '参数 / 上下文',
       '最大输出': '最大输出',
       '倍率': '倍率',
       '路由候选顺序': '路由候选顺序',
@@ -69,10 +71,12 @@ window.__ModuleLoader__.load({
       '仅按指标排序': 'Metric order only',
       '上下文窗口越大越优先': 'larger context window first',
       '参数规模越大越优先': 'larger parameter count first',
+      '参数与上下文越大越优先': 'parameters first, context next · global descending',
       '最大输出越大越优先': 'larger output limit first',
       '倍率越低越优先': 'lower multiplier first',
       '上下文窗口': 'Context window',
       '参数规模': 'Parameters',
+      '参数与上下文': 'Params / Context',
       '最大输出': 'Max output',
       '倍率': 'Multiplier',
       '路由候选顺序': 'Route candidate order',
@@ -93,6 +97,7 @@ window.__ModuleLoader__.load({
     }
 
     const METRIC_KEY = {
+      paramsAndContext: '参数与上下文',
       contextWindow: '上下文窗口',
       parameterCount: '参数规模',
       maxOutputTokens: '最大输出',
@@ -100,6 +105,7 @@ window.__ModuleLoader__.load({
     }
 
     const SORT_KEY = {
+      paramsAndContext: '参数与上下文越大越优先',
       contextWindow: '上下文窗口越大越优先',
       parameterCount: '参数规模越大越优先',
       maxOutputTokens: '最大输出越大越优先',

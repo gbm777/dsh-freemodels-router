@@ -128,6 +128,11 @@ test('formatMetric renders the configured sort metric', () => {
   assert.equal(formatMetric({ contextWindow: 32_000 }, 'contextWindow'), '32K')
   assert.equal(formatMetric({ parameterCount: 355 }, 'parameterCount'), '355B')
   assert.equal(formatMetric({ name: 'Qwen3 7B' }, 'parameterCount'), '7B')
+  // Composite default: show parameters when present, context length otherwise.
+  assert.equal(formatMetric({ parameterCount: 355, contextWindow: 262_144 }, 'paramsAndContext'), '355B')
+  assert.equal(formatMetric({ contextWindow: 262_144 }, 'paramsAndContext'), '262.1K')
+  assert.equal(formatMetric({ contextWindow: 1_000_000 }, 'paramsAndContext'), '1M')
+  assert.equal(formatMetric({}, 'paramsAndContext'), '')
   assert.equal(formatMetric({ maxOutputTokens: 65_536 }, 'maxOutputTokens'), '65.5K')
   assert.equal(formatMetric({ multiplier: 0 }, 'multiplier'), '0x')
   assert.equal(formatMetric({ multiplier: 0.15 }, 'multiplier'), '0.15x')

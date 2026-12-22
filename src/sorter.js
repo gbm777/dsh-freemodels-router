@@ -10,6 +10,14 @@
  * honoured when present; otherwise conservative parsers read explicit tokens
  * out of the display name/description. Missing metrics sort last within their
  * group so the original catalog order is preserved.
+ *
+ * The default `paramsAndContext` field is a COMPOSITE key: parameter count
+ * first, context-window length second, both descending. It is applied to the
+ * flattened cross-provider list (see model-pool.js), so free models everywhere
+ * are ranked by size and context — never grouped by supplier. Context is the
+ * second key precisely because most free catalogs publish a context window but
+ * no parameter count; it keeps the global order meaningful instead of falling
+ * back to per-provider catalog order.
  */
 
 /**
@@ -145,37 +153,72 @@ export function metricValue(model, sortField) {
       if (m === 0) return Number.POSITIVE_INFINITY
       return 1 / m
     }
+    case 'paramsAndContext': {
+      // Representative single number for display/RPC: prefer the parameter
+      // count, fall back to context window when the catalog publishes no size.
+      const params = metricValue(model, 'parameterCount')
+      return params !== undefined ? params : metricValue(model, 'contextWindow')
+    }
     default:
       return undefined
   }
 }
 
 /**
+ * Sort key as a tuple. `paramsAndContext` is a COMPOSITE key: parameter count
+ * first, context-window length second (both descending, lexicographic). Every
+ * other field is a single-element tuple. Unknown components sort after known
+ * ones; a model with no parameter count still competes on context length.
+ */
+export function metricTuple(model, sortField) {
+  if (sortField === 'paramsAndContext') {
+    return [metricValue(model, 'parameterCount'), metricValue(model, 'contextWindow')]
+  }
+  return [metricValue(model, sortField)]
+}
+
+function known(n) {
+  return n !== undefined && n !== null && !Number.isNaN(n)
+}
+
+/** Lexicographic comparison of two sort-key tuples (known > unknown, larger first). */
+function compareTuples(a, b) {
+  const len = Math.max(a.length, b.length)
+  for (let i = 0; i < len; i++) {
+    const av = a[i]
+    const bv = b[i]
+    const ak = known(av)
+    const bk = known(bv)
+    if (ak && bk) {
+      if (av > bv) return -1
+      if (av < bv) return 1
+      continue
+    }
+    if (ak !== bk) return ak ? -1 : 1
+  }
+  return 0
+}
+
+/**
  * Sort a copy of `models`. Stable: original relative order breaks ties and
  * unknown metrics sort after known ones inside the same free/paid group.
+ * Sorting is over the WHOLE input list — no provider grouping — so free models
+ * from every supplier share one global order.
  */
 export function sortModels(models, config = {}) {
   const list = Array.isArray(models) ? models : []
-  const sortField = config.sortField ?? 'contextWindow'
+  const sortField = config.sortField ?? 'paramsAndContext'
   const freeFirst = config.freeFirst !== false
   const decorated = list.map((model, index) => ({
     model,
     index,
     free: isFreeModel(model) ? 0 : 1,
-    metric: metricValue(model, sortField),
+    key: metricTuple(model, sortField),
   }))
   decorated.sort((a, b) => {
     if (freeFirst && a.free !== b.free) return a.free - b.free
-    const am = a.metric
-    const bm = b.metric
-    const aKnown = am !== undefined && am !== null && !Number.isNaN(am)
-    const bKnown = bm !== undefined && bm !== null && !Number.isNaN(bm)
-    if (aKnown && bKnown) {
-      if (am > bm) return -1
-      if (am < bm) return 1
-    } else if (aKnown !== bKnown) {
-      return aKnown ? -1 : 1
-    }
+    const byMetric = compareTuples(a.key, b.key)
+    if (byMetric !== 0) return byMetric
     return a.index - b.index
   })
   return decorated.map(d => d.model)

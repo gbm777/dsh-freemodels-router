@@ -53,6 +53,19 @@ export function formatMetric(row, sortField) {
   switch (sortField) {
     case 'parameterCount':
       return `${trimNumber(value, 2)}B`
+    case 'paramsAndContext': {
+      // Prefer the parameter size; when a model publishes only a context
+      // window, show it (K/M) so the second sort key stays visible in the UI.
+      const params = metricValue(row, 'parameterCount')
+      if (params !== undefined && params !== null && !Number.isNaN(params)) {
+        return `${trimNumber(params, 2)}B`
+      }
+      const ctx = metricValue(row, 'contextWindow')
+      if (ctx === undefined || ctx === null || Number.isNaN(ctx)) return ''
+      if (Math.abs(ctx) >= 1_000_000) return `${trimNumber(ctx / 1_000_000, 2)}M`
+      if (Math.abs(ctx) >= 1_000) return `${trimNumber(ctx / 1_000, 1)}K`
+      return trimNumber(ctx, 2)
+    }
     case 'multiplier': {
       if (value === Number.POSITIVE_INFINITY) return '0x'
       if (!Number.isFinite(value) || value <= 0) return ''
@@ -89,7 +102,7 @@ function displayName(row, id) {
  * @param objects.now clock
  */
 export function buildRouterView({ config, pool, quotaManager, cooldownTracker, availabilityProber, activity, now = Date.now }) {
-  const sortField = config.sortField ?? 'contextWindow'
+  const sortField = config.sortField ?? 'paramsAndContext'
   const snapshot = pool.snapshot ?? { sorted: [], providers: [], updatedAt: 0 }
   const rows = []
   for (const row of Array.isArray(snapshot.sorted) ? snapshot.sorted : []) {

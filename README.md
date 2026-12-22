@@ -74,7 +74,7 @@ dsh plugin --profile web remove dsh-freemodels-router
 - **路由候选顺序**：严格按排序器输出展示实际接力顺序（最多 `maxChainLength` 位），序号、`provider / model`、计费标记与排序指标（如 `上下文窗口 1.05M`）；当前候选高亮并标注 `当前`。
 - **展开全部 N 个模型排序**：查看完整基础候选池排序，不受接力链长度限制。
 
-排序规则与真实接力共用同一套代码：`isFreeModel` 判定为免费的模型（显式价格为 0 / `multiplier === 0`，或目录里可见的零倍率显示名如 `Hy4 flash · x0.00`、`free`/`免费` 标记等）优先，其后按 `sortField` 从优到劣，未知值垫底、同分保持原目录顺序。默认 `sortField: parameterCount`（高参数优先）；参数量取供应商给出的元数据或名称/描述里的显式规模（如 `Qwen4-35B-A3B` → 35B）。真实 DSH 目录行大多不公布参数量，这类模型无法比较规模，只会在各自分组内保持原目录顺序，不会因此被过滤。面板是只读观测面，配置仍以 `cordis.patch.yml` 为准。
+排序规则与真实接力共用同一套代码：`isFreeModel` 判定为免费的模型（显式价格为 0 / `multiplier === 0`，或目录里可见的零倍率显示名如 `Hy4 flash · x0.00`、`free`/`免费` 标记等）优先，其后按 `sortField` 从优到劣，未知值垫底、同分保持原目录顺序。**排序在展平后的全部供应商模型上做一次全局比较，不按供应商分组。** 默认 `sortField: paramsAndContext`（参数量优先、上下文长度次之，均降序）：先按参数量从大到小，参数量相同/缺失时按上下文长度从大到小；参数量取供应商给出的元数据或名称/描述里的显式规模（如 `Qwen4-35B-A3B` → 35B）。真实 DSH 目录行大多不公布参数量，这类模型改用上下文长度参与全局排序，因此不会被挤回供应商目录顺序、也不会被过滤。面板是只读观测面，配置仍以 `cordis.patch.yml` 为准。
 
 ### 与 v3（dsh-model-auto-organizer）的架构差异
 
@@ -89,7 +89,7 @@ dsh plugin --profile web remove dsh-freemodels-router
 
 见 `cordis.patch.yml`（bundle 行 config）。要点：
 
-- `sortField`: `parameterCount`（默认，高参数优先）`| contextWindow | maxOutputTokens | multiplier`（倒数）
+- `sortField`: `paramsAndContext`（默认，参数量优先→上下文次之，全局降序）`| parameterCount | contextWindow | maxOutputTokens | multiplier`（倒数）
 - `maxChainLength`: 接力链上限（默认 10）
 - `excludeProviders`: auto 链排除的 provider
 - `cooldownMinutes`: 失败候选的冷却时长（默认 30）
@@ -108,7 +108,7 @@ dsh plugin --profile web remove dsh-freemodels-router
 ## 测试
 
 ```bash
-npm test   # node --test test/，33 个用例：契约（含 prepareCall）、配置、排序、接力、无内容泄漏、自递归、防抖、路由观测、面板入口
+npm test   # node --test test/，37 个用例：契约（含 prepareCall）、配置、排序、接力、无内容泄漏、自递归、防抖、路由观测、面板入口
 ```
 
 ## License
@@ -122,7 +122,7 @@ npm test   # node --test test/，33 个用例：契约（含 prepareCall）、�
 ### What it does
 
 - Registers one virtual provider `freemodels` with one model `freemodels/auto`.
-- When a request targets `freemodels/auto`, builds a candidate chain from all your registered providers: free models first, then by `sortField` descending (`parameterCount` by default).
+- When a request targets `freemodels/auto`, builds a candidate chain from all your registered providers: free models first, then by `sortField` descending (`paramsAndContext` by default — parameter count first, context-window length second, across one global cross-provider list).
 - Tries candidates in order; on 429/quota/5xx/timeout/auth/provider-gone errors **before any content is emitted**, records cooldown/availability and moves to the next candidate.
 - Once a candidate has started emitting content it is locked; a later failure is passed through unchanged (two models' replies are never stitched together).
 - If the whole chain is exhausted, throws a single error with code `FREEMODELS_CHAIN_EXHAUSTED` (preferring the 429/quota information when available).
