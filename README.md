@@ -173,3 +173,4 @@ See `cordis.patch.yml` for the full default config. Highlights: `sortField`, `ma
 ### Privacy
 
 The plugin runs in the DSH host process and only uses providers/credentials already configured in DSH. It adds no telemetry or external reporting and makes no proactive network requests unless you configure `quotaDetection.providers` or `availabilityProbe.mode: minimal_chat`. Diagnostics are appended to `~/.dsh/logs/freemodels-router.log` (override with `FREEMODELS_DEBUG_LOG`); failures to write are ignored.
+[![Listed on dsh-plugin.org](https://dsh-plugin.org/badges/listed.svg)](https://dsh-plugin.org/plugins/gbm777/dsh-freemodels-router)
