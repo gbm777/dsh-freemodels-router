@@ -31,7 +31,7 @@ dsh plugin --profile web add github:gbm777/dsh-freemodels-router
 也可以直接安装一个 GitHub Release 附带的预构建 tarball：
 
 ```bash
-dsh plugin --profile web add https://github.com/gbm777/dsh-freemodels-router/releases/download/v4.1.0/dsh-freemodels-router-4.1.0.tgz
+dsh plugin --profile web add https://github.com/gbm777/dsh-freemodels-router/releases/download/v4.1.1/dsh-freemodels-router-4.1.1.tgz
 ```
 
 ### 从源码本地开发
@@ -123,7 +123,7 @@ dsh plugin --profile web remove dsh-freemodels-router
 ## 测试
 
 ```bash
-npm test   # node --test test/，42 个用例：契约（含 prepareCall）、配置、排序、手动标注/优先级、接力、无内容泄漏、自递归、防抖、路由观测、面板入口
+npm test   # node --test test/*.test.js，41 个用例：契约（含 prepareCall）、配置、排序、手动标注/优先级、接力、无内容泄漏、自递归、防抖、路由观测、面板入口、并发刷新（model-pool）
 ```
 
 ## License

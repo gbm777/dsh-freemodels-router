@@ -67,6 +67,7 @@ export class ModelPool {
   /** generation guard: only the newest scheduled refresh may publish */
   #generation = 0
   #debounceTimer = null
+  #pendingRefresh = false
 
   /**
    * Refresh the pool from the live llm registry. Per-provider failures are
@@ -75,12 +76,17 @@ export class ModelPool {
   async refresh({ force = false } = {}) {
     const trace = this.log?.trace
     trace?.('refresh-begin')
-    const generation = ++this.#generation
     if (this.refreshing && !force) {
       // A refresh is already walking the registry; the debounce layer coalesced
-      // callers, so treat this as "already in flight".
+      // callers, so treat this as "already in flight". Do not advance the
+      // generation here: an early return must never invalidate the in-flight
+      // refresh (that would leave `refreshing` stuck true and the snapshot frozen).
+      // Remember the request so the in-flight refresh starts one more walk when
+      // it finishes; otherwise catalog changes announced mid-walk are lost.
+      this.#pendingRefresh = true
       return this.lastSummary ?? { providers: [], models: 0, skipped: [], at: this.lastRefreshAt }
     }
+    const generation = ++this.#generation
     this.refreshing = true
     const summary = { providers: [], models: 0, skipped: [], at: 0 }
     try {
@@ -154,7 +160,13 @@ export class ModelPool {
       this.lastError = undefined
       return summary
     } finally {
-      if (generation === this.#generation) this.refreshing = false
+      if (generation === this.#generation) {
+        this.refreshing = false
+        if (this.#pendingRefresh) {
+          this.#pendingRefresh = false
+          this.scheduleRefresh({ delay: 0 })
+        }
+      }
     }
   }
 
@@ -205,7 +217,10 @@ export class ModelPool {
 
   /** Debounced refresh; N bursts of `llm/adapters-updated` become one walk. */
   scheduleRefresh({ delay } = {}) {
-    if (this.#debounceTimer !== null) clearTimeout(this.#debounceTimer)
+    if (this.#debounceTimer !== null) {
+      clearTimeout(this.#debounceTimer)
+      this.#debounceTimer = null
+    }
     const wait = delay ?? this.config.poolRefreshDebounceMs
     if (wait <= 0) {
       void this.refresh().catch(error => {
